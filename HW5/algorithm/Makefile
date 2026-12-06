@@ -1,4 +1,16 @@
-SHELL := /bin/bash
+ifeq ($(OS),Windows_NT)
+  SHELL := cmd.exe
+  EXE := .exe
+  MKDIR_P = if not exist "$(subst /,\,$(1))" mkdir "$(subst /,\,$(1))"
+  RM_RF = if exist "$(subst /,\,$(1))" rmdir /s /q "$(subst /,\,$(1))"
+  RM_F = if exist "$(subst /,\,$(1))" del /f /q "$(subst /,\,$(1))"
+else
+  SHELL := /bin/bash
+  EXE :=
+  MKDIR_P = mkdir -p $(1)
+  RM_RF = $(RM) -rf $(1)
+  RM_F = $(RM) -f $(1)
+endif
 APP_NAME ?= myapp
 # Default build type (debug, release, test)
 BUILD ?= test
@@ -21,32 +33,32 @@ CFLAGS += -Werror=format-security -Werror=implicit -Werror=incompatible-pointer-
 # Build configurations
 ifeq ($(BUILD),release)
   BUILD_DIR := $(BUILD_BASE_DIR)/release
-  TARGET ?= $(BUILD_DIR)/$(APP_NAME)
+  TARGET ?= $(BUILD_DIR)/$(APP_NAME)$(EXE)
 else ifeq ($(BUILD),debug)
   CFLAGS := -g -O0 -DDEBUG -fno-omit-frame-pointer -fsanitize=address
   LDFLAGS += -fsanitize=address
   BUILD_DIR := $(BUILD_BASE_DIR)/debug
-  TARGET ?= $(BUILD_DIR)/$(APP_NAME)_d
+  TARGET ?= $(BUILD_DIR)/$(APP_NAME)_d$(EXE)
 else ifeq ($(BUILD),test)
   CFLAGS := -g -O0 -DTEST -fprofile-arcs -ftest-coverage
   LDFLAGS += -fprofile-arcs -ftest-coverage
   BUILD_DIR := $(BUILD_BASE_DIR)/tests
-  TEST_TARGET ?= $(BUILD_DIR)/$(APP_NAME)_t
+  TEST_TARGET ?= $(BUILD_DIR)/$(APP_NAME)_t$(EXE)
 else ifeq ($(BUILD),debug-test)
   CFLAGS := -g -O0 -DDEBUG -DTEST -fno-omit-frame-pointer -fsanitize=address
   LDFLAGS += -fsanitize=address
   BUILD_DIR := $(BUILD_BASE_DIR)/debug-test
-  TEST_TARGET ?= $(BUILD_DIR)/$(APP_NAME)_td
+  TEST_TARGET ?= $(BUILD_DIR)/$(APP_NAME)_td$(EXE)
 else
   $(error Invalid build type: $(BUILD))
 endif
 
 # Collect all source files and their object files
-SRCS := $(shell find $(SRC_DIR) -name *.c)
+SRCS := $(wildcard $(SRC_DIR)/*.c)
 OBJS := $(patsubst $(SRC_DIR)/%.c,$(BUILD_DIR)/%.c.o,$(SRCS))
 DEPS := $(OBJS:.o=.d)
 # Collect all the test source files and their object files
-TEST_SRCS := $(shell find $(TEST_DIR) -name *.c)
+TEST_SRCS := $(wildcard $(TEST_DIR)/*.c $(TEST_DIR)/*/*.c)
 TEST_OBJS := $(patsubst $(TEST_DIR)/%.c,$(BUILD_DIR)/%.c.o,$(TEST_SRCS))
 TEST_DEPS := $(TEST_OBJS:.o=.d)
 
@@ -60,12 +72,12 @@ $(TEST_TARGET): $(OBJS) $(TEST_OBJS)
 
 # Compile object files from source files
 $(BUILD_DIR)/%.c.o: $(SRC_DIR)/%.c
-	mkdir -p $(BUILD_DIR)
+	$(call MKDIR_P,$(dir $@))
 	$(CC) $(CFLAGS) -c $< -o $@
 
 # Compile object files from test source files
 $(BUILD_DIR)/%.c.o: $(TEST_DIR)/%.c
-	mkdir -p $(dir $@)
+	$(call MKDIR_P,$(dir $@))
 	$(CC) $(CFLAGS) -c $< -o $@
 
 
@@ -83,6 +95,43 @@ test:
 debug-test:
 	$(MAKE) BUILD=debug-test
 
+ifeq ($(OS),Windows_NT)
+all:
+	@if exist "$(SRC_DIR)\main.c" ( \
+		$(MAKE) BUILD=debug && \
+		$(MAKE) BUILD=release && \
+		$(MAKE) BUILD=test && \
+		$(MAKE) BUILD=debug-test \
+	) else ( \
+		echo No main.c found in $(SRC_DIR). Skipping debug and release builds. && \
+		$(MAKE) BUILD=test && \
+		$(MAKE) BUILD=debug-test \
+	)
+
+leak:
+	@if exist "build\debug\$(APP_NAME)_d$(EXE)" ( \
+		set ASAN_OPTIONS=detect_leaks=1 && build\debug\$(APP_NAME)_d$(EXE) lookup tables/example.txt 132.178.227.50 8.8.8.8 10.1.2.5 10.1.2.200 \
+	) else ( \
+		echo Build the debug target first by running 'make debug'. && \
+		exit /b 1 \
+	)
+
+leak-test:
+	@if exist "build\debug-test\$(APP_NAME)_td$(EXE)" ( \
+		set ASAN_OPTIONS=detect_leaks=1 && build\debug-test\$(APP_NAME)_td$(EXE) \
+	) else ( \
+		echo Build the debug target first by running 'make debug-test'. && \
+		exit /b 1 \
+	)
+
+check:
+	@if exist "build\tests\$(APP_NAME)_t$(EXE)" ( \
+		build\tests\$(APP_NAME)_t$(EXE) \
+	) else ( \
+		echo Build the test target first by running 'make test'. && \
+		exit /b 1 \
+	)
+else
 all:
 	@if [[ -e $(SRC_DIR)/main.c ]]; then \
 		$(MAKE) BUILD=debug; \
@@ -100,10 +149,6 @@ all:
 		echo "Test builds completed. You can run the test build with: ./build/tests/$(APP_NAME)_t"; \
 		echo "You can run the debug-test build with: ./build/debug-test/$(APP_NAME)_td"; \
 	fi
-
-_all-exe: debug release debug-test test
-
-_all-text: test debug-test
 
 leak:
 	@if [[ -e ./build/debug/$(APP_NAME)_d ]]; then \
@@ -128,6 +173,11 @@ check:
 		echo "Build the debug target first by running 'make test'."; \
 		exit 1; \
 	fi
+endif
+
+_all-exe: debug release debug-test test
+
+_all-text: test debug-test
 
 help:
 	@echo "Usage: make [target]"
@@ -145,7 +195,8 @@ help:
 
 
 clean:
-	$(RM) -rf $(BUILD_BASE_DIR) submission-report.md
+	$(call RM_RF,$(BUILD_BASE_DIR))
+	$(call RM_F,submission-report.md)
 
 # Print the build configuration and variables for debugging build issues
 print:
