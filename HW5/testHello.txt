@@ -1,0 +1,150 @@
+gcc -o TestHello TestHello.c -Wall -g
+./TestHello
+
+basic tokenization
+  input: "Hello world!\n"
+  separators: ":"
+  ioctl(request=0, count=1) => 0
+  write(separators) => 1
+  appended input: ":" + "abc:def"
+  write(boundary) => 1
+  write(data) => 7
+  read (initial data) => 13 bytes "Hello world!\n"
+  read (separator before input) => 0
+  read (first token) => 3 bytes "abc"
+  read (token separator) => 0
+  read (second token) => 3 bytes "def"
+  read (EOF signal) => 0
+  read (completed EOF) => -1
+  result: PASS
+
+double separators
+  input: "Hello world!\n"
+  separators: ":"
+  ioctl(request=0, count=1) => 0
+  write(separators) => 1
+  appended input: ":" + "a::b"
+  write(boundary) => 1
+  write(data) => 4
+  read (initial data) => 13 bytes "Hello world!\n"
+  read (separator before input) => 0
+  read (first token) => 1 bytes "a"
+  read (first separator) => 0
+  read (second separator) => 0
+  read (second token) => 1 bytes "b"
+  read (EOF signal) => 0
+  read (completed EOF) => -1
+  result: PASS
+
+multiple separator characters
+  input: "Hello world!\n"
+  separators: ":,"
+  ioctl(request=0, count=2) => 0
+  write(separators) => 2
+  appended input: ":" + "a:b,c"
+  write(boundary) => 1
+  write(data) => 5
+  read (initial data) => 13 bytes "Hello world!\n"
+  read (separator before input) => 0
+  read (first token) => 1 bytes "a"
+  read (colon separator) => 0
+  read (second token) => 1 bytes "b"
+  read (comma separator) => 0
+  read (third token) => 1 bytes "c"
+  read (EOF signal) => 0
+  read (completed EOF) => -1
+  result: PASS
+
+leading and trailing separators
+  input: "Hello world!\n"
+  separators: ":"
+  ioctl(request=0, count=1) => 0
+  write(separators) => 1
+  appended input: ":" + ":abc:"
+  write(boundary) => 1
+  write(data) => 5
+  read (initial data) => 13 bytes "Hello world!\n"
+  read (separator before input) => 0
+  read (leading separator) => 0
+  read (token) => 3 bytes "abc"
+  read (trailing separator) => 0
+  read (EOF signal) => 0
+  read (completed EOF) => -1
+  result: PASS
+
+non-null-terminated input
+  input: "Hello world!\n"
+  separators: ":"
+  ioctl(request=0, count=1) => 0
+  write(separators) => 1
+  appended input: ":" + "hi:xy"
+  write(boundary) => 1
+  write(data) => 5
+  read (initial data) => 13 bytes "Hello world!\n"
+  read (separator before input) => 0
+  read (first token) => 2 bytes "hi"
+  read (token separator) => 0
+  read (second token) => 2 bytes "xy"
+  read (EOF signal) => 0
+  read (completed EOF) => -1
+  result: PASS
+
+empty input
+  input: "Hello world!\n"
+  separators: ":"
+  ioctl(request=0, count=1) => 0
+  write(separators) => 1
+  appended input: (none)
+  read (initial data) => 13 bytes "Hello world!\n"
+  read (EOF signal) => 0
+  read (completed EOF) => -1
+  result: PASS
+
+small read buffer
+  input: "Hello world!\n"
+  separators: ":"
+  ioctl(request=0, count=1) => 0
+  write(separators) => 1
+  appended input: ":" + "abcdef:g"
+  write(boundary) => 1
+  write(data) => 8
+  read (initial data) => 13 bytes "Hello world!\n"
+  read (separator before input) => 0
+  read (first chunk) => 3 bytes "abc"
+  read (second chunk) => 3 bytes "def"
+  read (token separator) => 0
+  read (next token) => 1 bytes "g"
+  read (EOF signal) => 0
+  read (completed EOF) => -1
+  result: PASS
+
+buffer overflow guards
+  input: "Hello world!\n"
+  separators: ":"
+  ioctl(request=0, count=1) => 0
+  write(separators) => 1
+  appended input: ":" + "abcdefgh"
+  write(boundary) => 1
+  write(data) => 8
+  read (initial data) => 13 bytes "Hello world!\n"
+  read (separator before input) => 0
+  read (zero length) => 0
+  read (first guarded chunk) => 3 bytes "abc"
+  read (second chunk) => 3 bytes "def"
+  read (final chunk) => 2 bytes "gh"
+  read (EOF signal) => 0
+  read (completed EOF) => -1
+  result: PASS
+
+error handling
+  input: "Hello world!\n"
+  ioctl(request=0, count=0) => -1 (errno=22)
+  ioctl(request=1) => -1 (errno=25)
+  ioctl(request=0, count=1) => 0
+  read before separator write => -1 (errno=22)
+  write(":,") => -1 (errno=22)
+  write(":") => 1
+  read (initial data) => 13 bytes "Hello world!\n"
+  result: PASS
+
+9 tests, 0 failed

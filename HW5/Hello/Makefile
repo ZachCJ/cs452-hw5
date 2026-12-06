@@ -26,3 +26,11 @@ TryHello: TryHello.c
 
 try: TryHello
 	./$<
+
+TEST_SOURCES:=TestHello.c
+
+TestHello: $(TEST_SOURCES)
+	gcc -o $@ $(TEST_SOURCES) -Wall -g
+
+test: TestHello
+	./$<
