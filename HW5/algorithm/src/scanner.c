@@ -11,7 +11,7 @@
  */
 
 static unsigned char sep_table[256];
-static int scanner_initialized = 0;
+static int scanner_initialized = 0; // Not needed in driver as it is always initialized.
 
 int scan_init(const char *seps, size_t seps_len) {
   size_t i;

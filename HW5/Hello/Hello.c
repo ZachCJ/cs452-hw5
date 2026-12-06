@@ -8,15 +8,18 @@
 
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("BSU CS 452 HW5");
-MODULE_AUTHOR("<buff@cs.boisestate.edu>");
+MODULE_AUTHOR("zacharyjohnston324@u.boisestate.edu>");
 
-typedef struct {
+#define SEP_TABLE_SIZE 6
+
+typedef struct Device {
   dev_t devno;
   struct cdev cdev;
   char *s;
+  char *sep_table; //seperator table
 } Device;			/* per-init() data */
 
-typedef struct {
+typedef struct File {
   char *s;
 } File;				/* per-open() data */
 
@@ -92,6 +95,14 @@ static int __init my_init(void) {
     kfree(device.s);
     return err;
   }
+  //Seperator initialization
+  const char sep[] = {' ', ':', ';', ',' , '\t', '\n'};
+  int i;
+  device.sep_table = (char *)kmalloc(sizeof(char) * SEP_TABLE_SIZE, GFP_KERNEL); // Seperator table allocation
+  for(i = 0; i < SEP_TABLE_SIZE; i++){
+    device.sep_table[i] = sep[i];
+  }
+
   cdev_init(&device.cdev,&ops);
   device.cdev.owner=THIS_MODULE;
   err=cdev_add(&device.cdev,device.devno,1);
@@ -109,6 +120,7 @@ static void __exit my_exit(void) {
   cdev_del(&device.cdev);
   unregister_chrdev_region(device.devno,1);
   kfree(device.s);
+  kfree(device.sep_table); //Seperator table free
   printk(KERN_INFO "%s: exit\n",DEVNAME);
 }
 
