@@ -14,7 +14,7 @@ int main() {
   int fd=open("/dev/Hello",O_RDWR);
   if (fd<0)
     ERR("open() failed");
-  enum { size=100 };
+  enum { size=5 };
   char buf[size+1];
   for (int len; (len=read(fd,buf,size))>0;) {
     buf[len]=0;

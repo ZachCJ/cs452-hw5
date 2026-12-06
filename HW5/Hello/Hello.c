@@ -21,6 +21,7 @@ typedef struct Device {
 
 typedef struct File {
   char *s;
+  int eof_signaled;
 } File;				/* per-open() data */
 
 static Device device;
@@ -39,6 +40,7 @@ static int open(struct inode *inode, struct file *filp) {
   }
   strcpy(file->s,device.s);
   filp->private_data=file;
+  file->eof_signaled = 0; //Should be allocated alongside the file shouldn't need to be freed
   return 0;
 }
 
@@ -53,16 +55,28 @@ static ssize_t read(struct file *filp,
     char *buf,
     size_t count,
     loff_t *f_pos) { 
-  File *file=filp->private_data;
+  size_t read_len;
+  File *file=filp->private_data; // Opens file
   char *p=file->s+*f_pos;       // where we left off
   int n=strlen(p);
-  if (n==0)    return 0;        // done
+  // New ending procedure
+  if (n==0) {
+    if(!file->eof_signaled){
+      file->eof_signaled = 1;
+      return 0; //Begin eof
+    }
+    return -1; // done
+  }        
   if (n>count) n=count;         // too much
   if (copy_to_user(buf,p,n)) {
     printk(KERN_ERR "%s: copy_to_user() failed\n",DEVNAME);
     return -EFAULT;
   }
   *f_pos+=n;                    // where to continue
+  while(n < count) {
+    
+  }
+  
   return n;
 }
 
@@ -81,6 +95,7 @@ static struct file_operations ops={
 };
 
 static int __init my_init(void) {
+  //Load s with something
   const char *s="Hello world!\n";
   int err;
   device.s=(char *)kmalloc(strlen(s)+1,GFP_KERNEL);
@@ -89,18 +104,23 @@ static int __init my_init(void) {
     return -ENOMEM;
   }
   strcpy(device.s,s);
+
+  //Seperator Table initialization
+  const char sep[] = {' ', ':', ';', ',' , '\t', '\n'};
+  int i;
+  device.sep_table = (char *)kmalloc(sizeof(char) * SEP_TABLE_SIZE, GFP_KERNEL); // Seperator table allocation
+  if (!device.sep_table) {
+    printk(KERN_ERR "%s: kmalloc() failed\n",DEVNAME);
+    return -ENOMEM;
+  }
+  strcpy(device.sep_table, sep);
+
+  // Begin Device Init
   err=alloc_chrdev_region(&device.devno,0,1,DEVNAME);
   if (err<0) {
     printk(KERN_ERR "%s: alloc_chrdev_region() failed\n",DEVNAME);
     kfree(device.s);
     return err;
-  }
-  //Seperator initialization
-  const char sep[] = {' ', ':', ';', ',' , '\t', '\n'};
-  int i;
-  device.sep_table = (char *)kmalloc(sizeof(char) * SEP_TABLE_SIZE, GFP_KERNEL); // Seperator table allocation
-  for(i = 0; i < SEP_TABLE_SIZE; i++){
-    device.sep_table[i] = sep[i];
   }
 
   cdev_init(&device.cdev,&ops);
